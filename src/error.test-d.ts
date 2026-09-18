@@ -424,6 +424,37 @@ describe("matchErrorPartial", () => {
     expectTypeOf(dataLast).toEqualTypeOf<string | ErrorB>();
   });
 
+  it("passes the full error union to onUnhandled with explicit E and R", () => {
+    const result = Result.err<void, ErrorA | ErrorB>(new ErrorA());
+    const handlers = { ErrorA: () => "A" };
+    const onUnhandled = (e: ErrorA | ErrorB) => e._tag;
+
+    matchErrorPartial<ErrorA | ErrorB, string>(result.error, handlers, (e) => {
+      expectTypeOf(e).toEqualTypeOf<ErrorA | ErrorB>();
+      return e._tag;
+    });
+    matchErrorPartial<ErrorA | ErrorB, string>(handlers, (e) => {
+      expectTypeOf(e).toEqualTypeOf<ErrorA | ErrorB>();
+      return e._tag;
+    });
+    matchErrorPartial<ErrorA | ErrorB, string>(result.error, handlers, onUnhandled);
+    matchErrorPartial<ErrorA | ErrorB, string>(handlers, onUnhandled);
+  });
+
+  it("excludes handled errors from onUnhandled with explicit E, R, and H", () => {
+    const result = Result.err<void, ErrorA | ErrorB>(new ErrorA());
+    const handlers = { ErrorA: () => "A" };
+
+    matchErrorPartial<ErrorA | ErrorB, string, typeof handlers>(result.error, handlers, (e) => {
+      expectTypeOf(e).toEqualTypeOf<ErrorB>();
+      return e._tag;
+    });
+    matchErrorPartial<ErrorA | ErrorB, string, typeof handlers>(handlers, (e) => {
+      expectTypeOf(e).toEqualTypeOf<ErrorB>();
+      return e._tag;
+    });
+  });
+
   it("infers only the fallback return for an empty handler map", () => {
     const result = Result.err<void, ErrorA | ErrorB>(new ErrorA());
     const outcome = matchErrorPartial(result.error, {}, () => "fallback" as const);
@@ -510,6 +541,74 @@ describe("matchErrorPartial", () => {
     const result = Result.err<void, ErrorA | ErrorB>(new ErrorA());
     const outcome = matcher(result.error);
     expectTypeOf(outcome).toEqualTypeOf<"A" | "onUnhandled">();
+  });
+
+  it("types the pipeable onUnhandled parameter when handlers take no parameter", () => {
+    const matcher = matchErrorPartial({ ErrorA: () => "A" as const }, (e) => e.message);
+    const outcome = matcher(Result.err<void, ErrorA | ErrorB>(new ErrorA()).error);
+    expectTypeOf(outcome).toEqualTypeOf<"A" | string>();
+  });
+
+  it("types the pipeable onUnhandled parameter when handlers are annotated", () => {
+    const matcher = matchErrorPartial(
+      { ErrorA: (handled: ErrorA) => handled._tag },
+      (e) => e.message,
+    );
+    const outcome = matcher(Result.err<void, ErrorA | ErrorB>(new ErrorA()).error);
+    expectTypeOf(outcome).toEqualTypeOf<"ErrorA" | string>();
+  });
+
+  it("narrows pipeable handler parameters from mapError context", () => {
+    const getResult = (): Result<number, DetailedError | ErrorB> => Result.err(new ErrorB());
+    const mapped = getResult().mapError(
+      matchErrorPartial({ DetailedError: (e) => e.detail }, (e) => e._tag),
+    );
+    expectTypeOf(mapped).toEqualTypeOf<Result<number, string>>();
+  });
+
+  it("narrows the pipeable onUnhandled parameter from mapError context", () => {
+    const getResult = (): Result<number, ErrorA | ErrorB> => Result.err(new ErrorA());
+    const mapped = getResult().mapError(
+      matchErrorPartial({ ErrorA: () => "A" as const }, (e) => {
+        expectTypeOf(e).toEqualTypeOf<ErrorB>();
+        return e._tag;
+      }),
+    );
+    expectTypeOf(mapped).toEqualTypeOf<Result<number, "A" | "ErrorB">>();
+  });
+
+  it("narrows a pipeable onUnhandled callback that wraps Result.err inside tryRecover", () => {
+    const getResult = (): Result<string, ErrorA | ErrorB> => Result.err(new ErrorA());
+    const recovered = getResult().tryRecover(
+      matchErrorPartial({ ErrorA: () => Result.ok(1) }, (e) => Result.err(e)),
+    );
+    expectTypeOf(recovered).toEqualTypeOf<Result<string | number, ErrorB>>();
+  });
+
+  it("accepts an annotated pipeable onUnhandled parameter (issue #110)", () => {
+    const matcher = matchErrorPartial({ ErrorA: () => "A" as const }, (e: ErrorB) => e._tag);
+    const outcome = matcher(Result.err<void, ErrorA | ErrorB>(new ErrorA()).error);
+    expectTypeOf(outcome).toEqualTypeOf<"A" | "ErrorB">();
+  });
+
+  it("rejects errors an annotated pipeable onUnhandled parameter does not cover", () => {
+    const matcher = matchErrorPartial({ ErrorA: () => "A" }, (e: ErrorB) => e._tag);
+    // @ts-expect-error - ErrorC is neither handled nor accepted by onUnhandled
+    matcher(Result.err<void, ErrorA | ErrorB | ErrorC>(new ErrorA()).error);
+  });
+
+  it("does not treat other functions assignable to Result.err as Result.err", () => {
+    const error = Result.err<void, ErrorA | ErrorB>(new ErrorA()).error;
+    const rethrow = (e: unknown): never => {
+      throw e;
+    };
+    // oxlint-disable-next-line typescript/no-explicit-any -- checks an any-returning fallback
+    const loose = (e: unknown): any => e;
+
+    expectTypeOf(
+      matchErrorPartial({ ErrorA: () => "A" as const }, rethrow)(error),
+    ).toEqualTypeOf<"A">();
+    expectTypeOf(matchErrorPartial({ ErrorA: () => "A" as const }, loose)(error)).toBeAny();
   });
 
   it("preserves unhandled errors when the pipeable onUnhandled callback is Result.err", () => {

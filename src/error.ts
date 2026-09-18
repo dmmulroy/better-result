@@ -196,6 +196,39 @@ type HandledTags<E extends TaggedErrorLike, H> = Extract<keyof H, E["_tag"]>;
 /** Error variants not selected by a partial handler map. */
 type UnhandledMatchErrors<E extends TaggedErrorLike, H> = Exclude<E, { _tag: HandledTags<E, H> }>;
 
+/** True only for `Result.err` itself, not for other callbacks assignable to it. */
+type IsErrCallback<F> =
+  (<X>() => X extends F ? 1 : 2) extends <X>() => X extends typeof err ? 1 : 2 ? true : false;
+
+/** Callback result; `Result.err` keeps the precise unhandled variants once E is known. */
+type UnhandledReturn<F, E extends TaggedErrorLike, H> =
+  IsErrCallback<F> extends true
+    ? Err<never, UnhandledMatchErrors<E, H>>
+    : F extends (error: never) => infer R
+      ? R
+      : never;
+
+/** Handlers for explicit `<E, R>` (H omitted, stays `never`) or `<E, R, H>` type arguments. */
+type ExplicitHandlers<E extends TaggedErrorLike, R, H> = [H] extends [never]
+  ? PartialMatchHandlers<E, R>
+  : H;
+/** Unhandled variants: all of E when H is omitted, since TS cannot infer it next to explicit E, R. */
+type ExplicitUnhandled<E extends TaggedErrorLike, H> = [H] extends [never]
+  ? E
+  : UnhandledMatchErrors<E, H>;
+
+/** Argument error naming the variants that neither the handlers nor onUnhandled accept. */
+type UncoveredUnhandledErrors<Missing> = { readonly "onUnhandled does not accept": Missing };
+
+/**
+ * Pipeable matcher. E comes from the contextual callback type (e.g. mapError, tryRecover). Without
+ * context E stays `TaggedErrorLike`, and the matcher stays generic so `Result.err` can still narrow
+ * the unhandled variants when it is applied.
+ */
+type PartialMatcher<H, F, E extends TaggedErrorLike> = TaggedErrorLike extends E
+  ? <E2 extends TaggedErrorLike>(error: E2) => MatchReturn<H> | UnhandledReturn<F, E2, H>
+  : (error: E) => MatchReturn<H> | UnhandledReturn<F, E, H>;
+
 /**
  * Exhaustive pattern match on tagged error union.
  *
@@ -270,23 +303,38 @@ const applyMatchErrorPartial = (
  *   (e) => `Unknown: ${e.message}`,
  * );
  */
-export function matchErrorPartial<const H extends AnnotatedMatchHandlers>(
+export function matchErrorPartial<
+  H extends Partial<MatchHandlers<E>>,
+  F extends (error: UnhandledMatchErrors<E, H>) => unknown,
+  E extends TaggedErrorLike = TaggedErrorLike,
+>(handlers: H, onUnhandled: F): PartialMatcher<H, F, E>;
+/** Pipeable with annotated handler parameters and an onUnhandled callback */
+export function matchErrorPartial<
+  const H extends AnnotatedMatchHandlers,
+  F extends (error: UnhandledMatchErrors<E, H>) => unknown,
+  E extends TaggedErrorLike = TaggedErrorLike,
+>(handlers: H & ValidateAnnotatedMatchHandlers<H>, onUnhandled: F): PartialMatcher<H, F, E>;
+/** Pipeable with an annotated onUnhandled parameter; it must accept every unhandled variant */
+export function matchErrorPartial<
+  const H extends AnnotatedMatchHandlers,
+  U extends TaggedErrorLike,
+  R,
+>(
   handlers: H & ValidateAnnotatedMatchHandlers<H>,
-  onUnhandled: typeof err,
-): <E extends TaggedErrorLike>(error: E) => MatchReturn<H> | Err<never, UnhandledMatchErrors<E, H>>;
-/** Pipeable with a general onUnhandled callback while deferring E until application. */
-export function matchErrorPartial<H extends Partial<MatchHandlers<TaggedErrorLike>>, R>(
-  handlers: H,
-  onUnhandled: (error: TaggedErrorLike) => R,
-): <E extends TaggedErrorLike>(error: E) => MatchReturn<H> | R;
-/** Pipeable with explicit E, R — H inferred via default, onUnhandled narrowed */
+  onUnhandled: (error: U) => R,
+): <E extends TaggedErrorLike>(
+  error: [UnhandledMatchErrors<E, H>] extends [U]
+    ? E
+    : UncoveredUnhandledErrors<Exclude<UnhandledMatchErrors<E, H>, U>>,
+) => MatchReturn<H> | R;
+/** Pipeable with explicit E, R (fallback gets all of E) or E, R, H (fallback gets unhandled variants) */
 export function matchErrorPartial<
   E extends TaggedErrorLike,
   R,
-  const H extends PartialMatchHandlers<E, R> = PartialMatchHandlers<E, R>,
+  const H extends PartialMatchHandlers<E, R> = never,
 >(
-  handlers: H,
-  onUnhandled: (error: Exclude<E, { _tag: NoInfer<HandledTags<E, H>> }>) => R,
+  handlers: ExplicitHandlers<E, R, H>,
+  onUnhandled: (error: ExplicitUnhandled<E, H>) => R,
 ): (error: E) => R;
 /** Pipeable with identity onUnhandled behavior — E is deferred until application */
 export function matchErrorPartial<const H extends Partial<MatchHandlers<TaggedErrorLike>>>(
@@ -296,32 +344,23 @@ export function matchErrorPartial<const H extends Partial<MatchHandlers<TaggedEr
 export function matchErrorPartial<const H extends AnnotatedMatchHandlers>(
   handlers: H & ValidateAnnotatedMatchHandlers<H>,
 ): <E extends TaggedErrorLike>(err: E) => MatchReturn<H> | UnhandledMatchErrors<E, H>;
-/** Pipeable with explicit E, R and identity onUnhandled behavior; E remains conservative */
-export function matchErrorPartial<E extends TaggedErrorLike, R>(
-  handlers: PartialMatchHandlers<E, R>,
-): (err: E) => R | E;
-/** Pipeable with exact H and identity onUnhandled behavior; handled variants are excluded */
+/** Pipeable with explicit E, R (returns all of E) or E, R, H (returns unhandled variants) */
 export function matchErrorPartial<
   E extends TaggedErrorLike,
   R,
-  const H extends PartialMatchHandlers<E, R>,
->(handlers: H): (err: E) => R | UnhandledMatchErrors<E, H>;
+  const H extends PartialMatchHandlers<E, R> = never,
+>(handlers: ExplicitHandlers<E, R, H>): (err: E) => R | ExplicitUnhandled<E, H>;
 /** Data-first with identity onUnhandled behavior; returns results or unhandled variants */
 export function matchErrorPartial<
   E extends TaggedErrorLike,
   const H extends Partial<MatchHandlers<E>>,
 >(err: E, handlers: H): MatchReturn<H> | UnhandledMatchErrors<E, H>;
-/** Data-first with explicit E, R and identity onUnhandled behavior; E remains conservative */
-export function matchErrorPartial<E extends TaggedErrorLike, R>(
-  err: E,
-  handlers: PartialMatchHandlers<E, R>,
-): R | E;
-/** Data-first with exact H and identity onUnhandled behavior; handled variants are excluded */
+/** Data-first with explicit E, R or E, R, H and identity onUnhandled behavior */
 export function matchErrorPartial<
   E extends TaggedErrorLike,
   R,
-  const H extends PartialMatchHandlers<E, R>,
->(err: E, handlers: H): R | UnhandledMatchErrors<E, H>;
+  const H extends PartialMatchHandlers<E, R> = never,
+>(err: E, handlers: ExplicitHandlers<E, R, H>): R | ExplicitUnhandled<E, H>;
 /** Data-first with inference — E from error, H from handlers, R from onUnhandled */
 export function matchErrorPartial<
   E extends TaggedErrorLike,
@@ -332,15 +371,15 @@ export function matchErrorPartial<
   handlers: H,
   onUnhandled: (error: Exclude<E, { _tag: NoInfer<HandledTags<E, H>> }>) => R,
 ): MatchReturn<H> | R;
-/** Data-first with explicit R — H inferred via default, onUnhandled narrowed */
+/** Data-first with explicit E, R or E, R, H; see the pipeable form */
 export function matchErrorPartial<
   E extends TaggedErrorLike,
   R,
-  const H extends PartialMatchHandlers<E, R> = PartialMatchHandlers<E, R>,
+  const H extends PartialMatchHandlers<E, R> = never,
 >(
   error: E,
-  handlers: H,
-  onUnhandled: (error: Exclude<E, { _tag: NoInfer<HandledTags<E, H>> }>) => R,
+  handlers: ExplicitHandlers<E, R, H>,
+  onUnhandled: (error: ExplicitUnhandled<E, H>) => R,
 ): R;
 export function matchErrorPartial(
   errorOrHandlers: TaggedErrorLike | Partial<MatchHandlers<TaggedErrorLike>>,
