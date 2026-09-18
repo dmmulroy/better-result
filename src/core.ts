@@ -107,6 +107,12 @@ export type TapBothAsyncErrHandlers<E> = {
   err: (e: E) => Promise<void>;
 };
 
+/** Ok and err handlers for Result match; each branch may return its own type. */
+export type MatchResultHandlers<A, E, T, U = T> = {
+  ok: (a: A) => T;
+  err: (e: E) => U;
+};
+
 /** Detects whether a type is a union. */
 type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never;
 
@@ -365,20 +371,21 @@ export class Ok<A, E = never> {
   /**
    * Pattern matches on Result.
    *
-   * @template T Return type.
+   * @template T Ok handler return type.
+   * @template U Err handler return type. Defaults to `T`.
    * @param handlers Ok and err handlers.
-   * @returns Result of ok handler.
+   * @returns Result of ok handler, typed as `T | U`.
    * @throws {Panic} If handler throws.
    *
    * @example
    * ok(2).match({ ok: x => x * 2, err: () => 0 }) // 4
    */
-  match<T>(this: Ok<A, E>, handlers: { ok: (a: A) => T; err: (e: never) => T }): T;
-  match<T, R extends AnyResult = Result<A, E>>(
+  match<T, U = T>(this: Ok<A, E>, handlers: MatchResultHandlers<A, never, T, U>): T | U;
+  match<T, R extends AnyResult = Result<A, E>, U = T>(
     this: R,
-    handlers: { ok: (a: InferOk<R>) => T; err: (e: InferErr<R>) => T },
-  ): T;
-  match<T>(handlers: { ok: (a: A) => T; err: (e: never) => T }): T {
+    handlers: MatchResultHandlers<InferOk<R>, InferErr<R>, T, U>,
+  ): T | U;
+  match<T>(handlers: MatchResultHandlers<A, never, T, unknown>): T {
     return tryOrPanic(() => handlers.ok(this.value), "match ok handler threw");
   }
 
@@ -716,20 +723,21 @@ export class Err<T, E> {
   /**
    * Pattern matches on Result.
    *
-   * @template R Return type.
+   * @template U Ok handler return type.
+   * @template V Err handler return type. Defaults to `U`.
    * @param handlers Ok and err handlers.
-   * @returns Result of err handler.
+   * @returns Result of err handler, typed as `U | V`.
    * @throws {Panic} If handler throws.
    *
    * @example
    * err("fail").match({ ok: x => x, err: e => e.length }) // 4
    */
-  match<U>(this: Err<T, E>, handlers: { ok: (a: never) => U; err: (e: E) => U }): U;
-  match<U, R extends AnyResult = Result<T, E>>(
+  match<U, V = U>(this: Err<T, E>, handlers: MatchResultHandlers<never, E, U, V>): U | V;
+  match<U, R extends AnyResult = Result<T, E>, V = U>(
     this: R,
-    handlers: { ok: (a: InferOk<R>) => U; err: (e: InferErr<R>) => U },
-  ): U;
-  match<R>(handlers: { ok: (a: never) => R; err: (e: E) => R }): R {
+    handlers: MatchResultHandlers<InferOk<R>, InferErr<R>, U, V>,
+  ): U | V;
+  match<V>(handlers: MatchResultHandlers<never, E, unknown, V>): V {
     return tryOrPanic(() => handlers.err(this.error), "match err handler threw");
   }
 
