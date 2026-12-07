@@ -10,3 +10,16 @@ const message = matchErrorPartial(result.error, {
 });
 
 void message;
+
+const load = (ok: boolean) => (ok ? Result.ok(42) : result);
+const label = load(true)
+  .map((value) => value.toFixed())
+  .tapError((error) => {
+    void error.message;
+  })
+  .match({
+    ok: (value) => value,
+    err: (error) => error.message,
+  });
+
+void label;
