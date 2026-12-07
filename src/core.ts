@@ -208,6 +208,7 @@ export class Ok<A, E = never> {
    * ok(2).map(x => x * 2) // Ok(4)
    */
   map<B>(this: Ok<A, E>, fn: (a: A) => B): Ok<B, E>;
+  map<B, R extends AnyResult>(this: R, fn: (a: InferOk<R>) => B): MapReturn<R, B>;
   map<B, R extends AnyResult = Result<A, E>>(this: R, fn: (a: InferOk<R>) => B): MapReturn<R, B>;
   map<B>(fn: (a: A) => B): Ok<B, E> {
     return tryOrPanic(() => new Ok<B, E>(fn(this.value)), "map callback threw");
@@ -221,6 +222,7 @@ export class Ok<A, E = never> {
    * @returns Self with updated phantom E type.
    */
   mapError<E2>(this: Ok<A, E>, _fn: (e: never) => E2): Ok<A, E2>;
+  mapError<E2, R extends AnyResult>(this: R, _fn: (e: InferErr<R>) => E2): MapErrorReturn<R, E2>;
   mapError<E2, R extends AnyResult = Result<A, E>>(
     this: R,
     _fn: (e: InferErr<R>) => E2,
@@ -374,6 +376,10 @@ export class Ok<A, E = never> {
    * ok(2).match({ ok: x => x * 2, err: () => 0 }) // 4
    */
   match<T>(this: Ok<A, E>, handlers: { ok: (a: A) => T; err: (e: never) => T }): T;
+  match<T, R extends AnyResult>(
+    this: R,
+    handlers: { ok: (a: InferOk<R>) => T; err: (e: InferErr<R>) => T },
+  ): T;
   match<T, R extends AnyResult = Result<A, E>>(
     this: R,
     handlers: { ok: (a: InferOk<R>) => T; err: (e: InferErr<R>) => T },
@@ -420,7 +426,7 @@ export class Ok<A, E = never> {
    * ok(2).tap(console.log).map(x => x * 2) // logs 2, returns Ok(4)
    */
   tap(this: Ok<A, E>, fn: (a: A) => void): Ok<A, E>;
-  tap<R extends AnyResult = Result<A, E>>(this: R, fn: (a: InferOk<R>) => void): R;
+  tap<R extends AnyResult>(this: R, fn: (a: InferOk<R>) => void): R;
   tap(fn: (a: A) => void): Ok<A, E> {
     return tryOrPanic(() => {
       fn(this.value);
@@ -439,10 +445,7 @@ export class Ok<A, E = never> {
    * await ok(2).tapAsync(async x => await log(x))
    */
   tapAsync(this: Ok<A, E>, fn: (a: A) => Promise<void>): Promise<Ok<A, E>>;
-  tapAsync<R extends AnyResult = Result<A, E>>(
-    this: R,
-    fn: (a: InferOk<R>) => Promise<void>,
-  ): Promise<R>;
+  tapAsync<R extends AnyResult>(this: R, fn: (a: InferOk<R>) => Promise<void>): Promise<R>;
   tapAsync(fn: (a: A) => Promise<void>): Promise<Ok<A, E>> {
     return tryOrPanicAsync(async () => {
       await fn(this.value);
@@ -457,7 +460,7 @@ export class Ok<A, E = never> {
    * @returns Self.
    */
   tapError(this: Ok<A, E>, _fn: (e: never) => void): Ok<A, E>;
-  tapError<R extends AnyResult = Result<A, E>>(this: R, _fn: (e: InferErr<R>) => void): R;
+  tapError<R extends AnyResult>(this: R, _fn: (e: InferErr<R>) => void): R;
   tapError(_fn: (e: never) => void): Ok<A, E> {
     return this;
   }
@@ -469,10 +472,7 @@ export class Ok<A, E = never> {
    * @returns Promise of self.
    */
   tapErrorAsync(this: Ok<A, E>, _fn: (e: never) => Promise<void>): Promise<Ok<A, E>>;
-  tapErrorAsync<R extends AnyResult = Result<A, E>>(
-    this: R,
-    _fn: (e: InferErr<R>) => Promise<void>,
-  ): Promise<R>;
+  tapErrorAsync<R extends AnyResult>(this: R, _fn: (e: InferErr<R>) => Promise<void>): Promise<R>;
   tapErrorAsync(_fn: (e: never) => Promise<void>): Promise<Ok<A, E>> {
     return Promise.resolve(this);
   }
@@ -485,7 +485,7 @@ export class Ok<A, E = never> {
    * @throws {Panic} If ok handler throws.
    */
   tapBoth(this: Ok<A, E>, handlers: TapBothOkHandlers<A>): Ok<A, E>;
-  tapBoth<R extends AnyResult = Result<A, E>>(this: R, handlers: TapBothHandlersFor<R>): R;
+  tapBoth<R extends AnyResult>(this: R, handlers: TapBothHandlersFor<R>): R;
   tapBoth(handlers: TapBothOkHandlers<A>): Ok<A, E> {
     return tryOrPanic(() => {
       handlers.ok(this.value);
@@ -501,10 +501,7 @@ export class Ok<A, E = never> {
    * @throws {Panic} If ok handler throws synchronously or rejects.
    */
   tapBothAsync(this: Ok<A, E>, handlers: TapBothAsyncOkHandlers<A>): Promise<Ok<A, E>>;
-  tapBothAsync<R extends AnyResult = Result<A, E>>(
-    this: R,
-    handlers: TapBothAsyncHandlersFor<R>,
-  ): Promise<R>;
+  tapBothAsync<R extends AnyResult>(this: R, handlers: TapBothAsyncHandlersFor<R>): Promise<R>;
   tapBothAsync(handlers: TapBothAsyncOkHandlers<A>): Promise<Ok<A, E>> {
     return tryOrPanicAsync(async () => {
       await handlers.ok(this.value);
@@ -556,6 +553,7 @@ export class Err<T, E> {
    * @returns Self.
    */
   map<U>(this: Err<T, E>, _fn: (a: never) => U): Err<U, E>;
+  map<U, R extends AnyResult>(this: R, _fn: (a: InferOk<R>) => U): MapReturn<R, U>;
   map<U, R extends AnyResult = Result<T, E>>(this: R, _fn: (a: InferOk<R>) => U): MapReturn<R, U>;
   map<U>(_fn: (a: never) => U): Err<U, E> {
     // SAFETY: T is phantom (not used at runtime). Err only holds `error: E`.
@@ -574,6 +572,7 @@ export class Err<T, E> {
    * err("fail").mapError(e => new Error(e)) // Err(Error("fail"))
    */
   mapError<E2>(this: Err<T, E>, fn: (e: E) => E2): Err<T, E2>;
+  mapError<E2, R extends AnyResult>(this: R, fn: (e: InferErr<R>) => E2): MapErrorReturn<R, E2>;
   mapError<E2, R extends AnyResult = Result<T, E>>(
     this: R,
     fn: (e: InferErr<R>) => E2,
@@ -725,6 +724,10 @@ export class Err<T, E> {
    * err("fail").match({ ok: x => x, err: e => e.length }) // 4
    */
   match<U>(this: Err<T, E>, handlers: { ok: (a: never) => U; err: (e: E) => U }): U;
+  match<U, R extends AnyResult>(
+    this: R,
+    handlers: { ok: (a: InferOk<R>) => U; err: (e: InferErr<R>) => U },
+  ): U;
   match<U, R extends AnyResult = Result<T, E>>(
     this: R,
     handlers: { ok: (a: InferOk<R>) => U; err: (e: InferErr<R>) => U },
@@ -768,7 +771,7 @@ export class Err<T, E> {
    * @returns Self.
    */
   tap(this: Err<T, E>, _fn: (a: never) => void): Err<T, E>;
-  tap<R extends AnyResult = Result<T, E>>(this: R, _fn: (a: InferOk<R>) => void): R;
+  tap<R extends AnyResult>(this: R, _fn: (a: InferOk<R>) => void): R;
   tap(_fn: (a: never) => void): Err<T, E> {
     return this;
   }
@@ -784,7 +787,7 @@ export class Err<T, E> {
    * err("fail").tapError(console.error) // logs "fail", returns Err("fail")
    */
   tapError(this: Err<T, E>, fn: (e: E) => void): Err<T, E>;
-  tapError<R extends AnyResult = Result<T, E>>(this: R, fn: (e: InferErr<R>) => void): R;
+  tapError<R extends AnyResult>(this: R, fn: (e: InferErr<R>) => void): R;
   tapError(fn: (e: E) => void): Err<T, E> {
     return tryOrPanic(() => {
       fn(this.error);
@@ -799,10 +802,7 @@ export class Err<T, E> {
    * @returns Promise of self.
    */
   tapAsync(this: Err<T, E>, _fn: (a: never) => Promise<void>): Promise<Err<T, E>>;
-  tapAsync<R extends AnyResult = Result<T, E>>(
-    this: R,
-    _fn: (a: InferOk<R>) => Promise<void>,
-  ): Promise<R>;
+  tapAsync<R extends AnyResult>(this: R, _fn: (a: InferOk<R>) => Promise<void>): Promise<R>;
   tapAsync(_fn: (a: never) => Promise<void>): Promise<Err<T, E>> {
     return Promise.resolve(this);
   }
@@ -818,10 +818,7 @@ export class Err<T, E> {
    * await err("fail").tapErrorAsync(async e => await trace("request.failed", { e }))
    */
   tapErrorAsync(this: Err<T, E>, fn: (e: E) => Promise<void>): Promise<Err<T, E>>;
-  tapErrorAsync<R extends AnyResult = Result<T, E>>(
-    this: R,
-    fn: (e: InferErr<R>) => Promise<void>,
-  ): Promise<R>;
+  tapErrorAsync<R extends AnyResult>(this: R, fn: (e: InferErr<R>) => Promise<void>): Promise<R>;
   tapErrorAsync(fn: (e: E) => Promise<void>): Promise<Err<T, E>> {
     return tryOrPanicAsync(async () => {
       await fn(this.error);
@@ -837,7 +834,7 @@ export class Err<T, E> {
    * @throws {Panic} If err handler throws.
    */
   tapBoth(this: Err<T, E>, handlers: TapBothErrHandlers<E>): Err<T, E>;
-  tapBoth<R extends AnyResult = Result<T, E>>(this: R, handlers: TapBothHandlersFor<R>): R;
+  tapBoth<R extends AnyResult>(this: R, handlers: TapBothHandlersFor<R>): R;
   tapBoth(handlers: TapBothErrHandlers<E>): Err<T, E> {
     return tryOrPanic(() => {
       handlers.err(this.error);
@@ -853,10 +850,7 @@ export class Err<T, E> {
    * @throws {Panic} If err handler throws synchronously or rejects.
    */
   tapBothAsync(this: Err<T, E>, handlers: TapBothAsyncErrHandlers<E>): Promise<Err<T, E>>;
-  tapBothAsync<R extends AnyResult = Result<T, E>>(
-    this: R,
-    handlers: TapBothAsyncHandlersFor<R>,
-  ): Promise<R>;
+  tapBothAsync<R extends AnyResult>(this: R, handlers: TapBothAsyncHandlersFor<R>): Promise<R>;
   tapBothAsync(handlers: TapBothAsyncErrHandlers<E>): Promise<Err<T, E>> {
     return tryOrPanicAsync(async () => {
       await handlers.err(this.error);
